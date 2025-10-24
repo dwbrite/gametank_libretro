@@ -1,3 +1,14 @@
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/libretro-rs/libretro-rs?rev=c7f414d19d837921b8762656e53e7f1b8f892179"]
+git = "https://github.com/libretro-rs/libretro-rs"
+rev = "c7f414d19d837921b8762656e53e7f1b8f892179"
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
 [target.armv7-unknown-linux-gnueabihf]
 rustflags = [
     "-C", "target-cpu=cortex-a7",
