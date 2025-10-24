@@ -14,8 +14,6 @@
           pkgs = import nixpkgs {
             inherit system;
             overlays = [ rust-overlay.overlays.default ];
-            # Uncomment if cross-compiling to another arch
-            # crossSystem = { config = "aarch64-unknown-linux-gnu"; };
           };
 
           rust = pkgs.rust-bin.stable.latest.default;
@@ -27,55 +25,49 @@
             sed -i "s/^version =.*/version = \"$version\"/" "$info_file"
           '';
 
-          targetTriple = {
-            "x86_64-linux" = "x86_64-unknown-linux-gnu";
-            "aarch64-linux" = "aarch64-unknown-linux-gnu";
-            "x86_64-windows" = "x86_64-pc-windows-gnu";
-            "aarch64-darwin" = "aarch64-apple-darwin";
-          }.${system};
-
-        in {
-          devShells.default = pkgs.mkShell {
-            buildInputs = [
-              rust
-              pkgs.pkg-config
-              pkgs.clang
-              pkgs.llvm
-            ];
-            shellHook = ''
-              echo "Nix dev shell ready. Build with:"
-              echo "  cargo build --release --target ${targetTriple}"
-            '';
-          };
-
-          packages.default = pkgs.rustPlatform.buildRustPackage {
-            pname = "gametank-libretro";
+          mkCore = { target, name ? target }: pkgs.rustPlatform.buildRustPackage {
+            pname = "gametank-libretro-${name}";
             version = "0.1.0";
             src = ./.;
 
-            cargoLock = {
-              lockFile = ./Cargo.lock;
-            };
-
-            # Nix will verify vendor hash for purity. set it to a dummy value first.
+            cargoLock = { lockFile = ./Cargo.lock; };
             cargoVendorDir = "vendor";
             cargoHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+            nativeBuildInputs = [
+              rust pkgs.pkg-config pkgs.clang pkgs.llvm pkgs.libclang pkgs.git
+            ];
 
             LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
 
             buildPhase = ''
               ${patchInfo}
-              cargo build --offline --release --target ${targetTriple}
+              cargo build --offline --release --target ${target}
             '';
 
             installPhase = ''
               mkdir -p $out/libretro
-              cp target/${targetTriple}/release/libgametank_libretro.* $out/libretro/
-              cp -r gametank_libretro.info $out/
+              cp target/${target}/release/libgametank_libretro.* $out/libretro/
+              cp gametank_libretro.info $out/
             '';
 
             doCheck = false;
             dontStrip = true;
+          };
+
+        in {
+          devShells.default = pkgs.mkShell {
+            buildInputs = [ rust pkgs.pkg-config pkgs.clang pkgs.llvm ];
+            shellHook = ''
+              echo "Nix dev shell ready. Build with:"
+              echo "  cargo build --release --target x86_64-unknown-linux-gnu"
+            '';
+          };
+
+          packages = {
+            default = mkCore { target = "x86_64-unknown-linux-gnu"; name = "host"; };
+            aarch64 = mkCore { target = "aarch64-unknown-linux-gnu"; };
+            armv7   = mkCore { target = "armv7-unknown-linux-gnueabihf"; };
           };
         });
 }
