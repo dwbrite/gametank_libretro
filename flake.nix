@@ -16,7 +16,13 @@
             overlays = [ rust-overlay.overlays.default ];
           };
 
-          rust = pkgs.rust-bin.stable.latest.default;
+          rust = pkgs.rust-bin.stable.latest.default.override {
+            targets = [
+              "x86_64-unknown-linux-gnu"
+              "aarch64-unknown-linux-gnu"
+              "armv7-unknown-linux-gnueabihf"
+            ];
+          };
 
           patchInfo = pkgs.writeShellScript "patch-info" ''
             set -e
@@ -38,7 +44,27 @@
               rust pkgs.pkg-config pkgs.clang pkgs.llvm pkgs.libclang pkgs.git
             ];
 
+            
+
             LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
+
+            # Detect cross compiler set if present
+            BINDGEN_EXTRA_CLANG_ARGS = let
+              # pick a cross env if available
+              cross = if pkgs ? pkgsCross && pkgs.pkgsCross ? aarch64-multiplatform
+                then pkgs.pkgsCross.aarch64-multiplatform
+                else pkgs;
+
+              # safely get a sysroot, trying the common attrs
+              sysroot =
+                if cross.stdenv.cc ? sysroot then cross.stdenv.cc.sysroot
+                else if cross.stdenv.cc.bintools ? sysroot then cross.stdenv.cc.bintools.sysroot
+                else "/";
+
+            in [
+              "--sysroot=${sysroot}"
+              "-I${sysroot}/usr/include"
+            ];
 
             buildPhase = ''
               ${patchInfo}
@@ -56,14 +82,6 @@
           };
 
         in {
-          devShells.default = pkgs.mkShell {
-            buildInputs = [ rust pkgs.pkg-config pkgs.clang pkgs.llvm ];
-            shellHook = ''
-              echo "Nix dev shell ready. Build with:"
-              echo "  cargo build --release --target x86_64-unknown-linux-gnu"
-            '';
-          };
-
           packages = {
             default = mkCore { target = "x86_64-unknown-linux-gnu"; name = "host"; };
             aarch64 = mkCore { target = "aarch64-unknown-linux-gnu"; };

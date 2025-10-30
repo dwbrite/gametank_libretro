@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 #[macro_use]
 use libretro_rs::prelude::*;
+use libretro_rs::retro::env::SetEnvironment;
 
 use std::ffi::c_uint;
 use std::time::Instant;
@@ -19,7 +20,7 @@ struct CoreEmulator {
     rendering_mode: Option<SoftwareRenderEnabled>,
     // game_data: Option<GameData>,
     input_bindings: HashMap<(c_uint, JoypadButton), InputCommand>,
-    pixel_format: Option<ActiveFormat<XRGB8888>>,
+    pixel_format: Option<ActiveFormat<ORGB1555>>,
     framebuffer: FrameBufferThing,
 }
 
@@ -74,16 +75,35 @@ impl Default for CoreEmulator {
 }
 
 pub fn buffer_to_color_image(framebuffer: &[u8; 128*128]) -> Vec<u8> {
-    let mut pixels: Vec<u8> = Vec::with_capacity(128 * 128 * 4); // 4 channels per pixel (RGBA)
+    // let mut pixels: Vec<u8> = Vec::with_capacity(128 * 128 * 4); // 4 channels per pixel (RGBA)
+
+    // for &index in framebuffer.iter() {
+    //     let (r, g, b, a) = COLOR_MAP[index as usize];
+    //     pixels.push(b);
+    //     pixels.push(g);
+    //     pixels.push(r);
+    //     pixels.push(a);
+    // }
+
+    // pixels
+
+    let mut pixels = Vec::with_capacity(128 * 128 * 2);
 
     for &index in framebuffer.iter() {
-        let (r, g, b, a) = COLOR_MAP[index as usize];
-        pixels.push(b);
-        pixels.push(g);
-        pixels.push(r);
-        pixels.push(a);
-    }
+        let (r, g, b, _) = COLOR_MAP[index as usize];
 
+        // Convert 8-bit channels → 5 bits each, ignore alpha.
+        let r5 = (r >> 3) as u16;
+        let g5 = (g >> 3) as u16;
+        let b5 = (b >> 3) as u16;
+
+        // Pack into 0RGB1555 (bit15=0)
+        let packed = (r5 << 10) | (g5 << 5) | b5;
+
+        pixels.push((packed & 0xFF) as u8);
+        pixels.push((packed >> 8) as u8);
+    }
+    
     pixels
 }
 
@@ -98,7 +118,8 @@ impl<'a> Core<'a> for CoreEmulator {
         )
     }
 
-    fn init(env: &mut impl Init) -> Self::Init {
+    fn init(env: &mut impl Init) -> Self::Init {        
+        env.set_support_no_game(true);
         Self::default()
     }
 
@@ -107,7 +128,7 @@ impl<'a> Core<'a> for CoreEmulator {
         args: LoadGameExtraArgs<'a, '_, E, Self::Init>,
     ) -> Result<Self, CoreError> {
         let LoadGameExtraArgs { env, pixel_format, rendering_mode, .. } = args;
-        let pixel_format = env.set_pixel_format_xrgb8888(pixel_format)?;
+        let pixel_format = env.set_pixel_format_0rgb1555(pixel_format)?;
         let game_data = unsafe { game.as_data_unchecked() };
 
         let game_slice = game_data.data();
@@ -179,7 +200,7 @@ impl<'a> Core<'a> for CoreEmulator {
 }
 
 unsafe impl FrameBuffer for FrameBufferThing {
-    type Pixel = XRGB8888;
+    type Pixel = ORGB1555;
 
     fn data(&self) -> &[u8] {
         &self.video_frame
